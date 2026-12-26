@@ -37,6 +37,7 @@ type BaseClient struct {
 	MaxPayloadLen int
 
 	handler      Handler
+	pendingQoS2  map[uint16]*Message
 	sig          *signaller
 	mu           sync.RWMutex
 	connState    ConnState
