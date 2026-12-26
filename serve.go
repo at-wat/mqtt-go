@@ -44,7 +44,12 @@ func readPacket(r io.Reader) (packetType, byte, []byte, error) {
 
 func (c *BaseClient) serve() error {
 	r := c.Transport
-	subBuffer := make(map[uint16]*Message)
+	subBuffer := c.pendingQoS2
+	// A closed BaseClient should not retain messages from later connections.
+	c.pendingQoS2 = nil
+	if subBuffer == nil {
+		subBuffer = make(map[uint16]*Message)
+	}
 	for {
 		pktType, pktFlag, contents, err := readPacket(r)
 		if err != nil {
@@ -58,6 +63,11 @@ func (c *BaseClient) serve() error {
 			if err != nil {
 				// Client must close connection if packet is invalid.
 				return err
+			}
+			if connAck.Code == ConnectionAccepted && !connAck.SessionPresent {
+				for id := range subBuffer {
+					delete(subBuffer, id)
+				}
 			}
 			select {
 			case c.sig.ConnAck() <- connAck:
@@ -89,11 +99,11 @@ func (c *BaseClient) serve() error {
 					return wrapError(err, "sending PUBACK")
 				}
 			case QoS2:
+				subBuffer[publish.Message.ID] = publish.Message
 				pktPubRec := (&pktPubRec{ID: publish.Message.ID}).Pack()
 				if err := c.write(pktPubRec); err != nil {
 					return wrapError(err, "sending PUBREC")
 				}
-				subBuffer[publish.Message.ID] = publish.Message
 			}
 		case packetPubAck:
 			pubAck, err := (&pktPubAck{}).Parse(pktFlag, contents)

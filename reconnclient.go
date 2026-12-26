@@ -84,8 +84,15 @@ func (c *reconnectClient) Connect(ctx context.Context, clientID string, opts ...
 		}()
 		reconnWait := c.options.ReconnectWaitBase
 		var initialized bool
+		// A persistent session owns incoming QoS 2 messages until PUBREL.
+		// We wait for each BaseClient's Done before starting the next one.
+		var pendingQoS2 map[uint16]*Message
+		if !connOptions.CleanSession {
+			pendingQoS2 = make(map[uint16]*Message)
+		}
 		for {
 			if baseCli, err := c.dialer.DialContext(ctx); err == nil {
+				baseCli.pendingQoS2 = pendingQoS2
 				c.RetryClient.SetClient(ctx, baseCli)
 
 				ctxConnect, cancelConnect := c.options.timeoutContext(ctx)
